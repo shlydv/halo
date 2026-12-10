@@ -1,0 +1,77 @@
+# Muse-ClickWise-30B Stage 1 — Zero-Teacher Privileged Actionability Self-Distillation (SDPG)
+# Internalizes 2-stage Ground-then-Judge (V->R->E) into ONE fast single-pass native forward pass!
+# Zero external teacher; 0 ClickWise rows in training (100% zero-shot OOD eval on Dec 10, 2026 ClickWise).
+
+# --- Model (Clean Base Muse-Glimmer-30B) ---
+model_name_or_path: meta-models/Muse-Glimmer-30B
+model_revision: 1297fd7dfeac4598948a5d15886968435c81c2b7
+attn_implementation: flash_attention_3
+use_liger_kernel: false
+
+# --- Dataset (Zero-Teacher Native to=self 4-State Counterfactual UI Twins) ---
+dataset:
+  - /vol/muse_clickwise/datasets/stage1_sdpg_hf
+conversation_field: messages
+images_field: images
+train_on_completions_only: true
+assistant_message_template: "<|start|>assistant"
+
+# --- Privileged (V, R, E) Actionability Self-Distillation (SDPG) ---
+sdpg_answer_field: answer
+privileged_solution_field: solution
+sdpg_hint_template: "\n[UI Actionability Ground Truth]\n{solution}\nCorrect output: {answer}\nReason directly from visual cues in the screenshot without referencing this note.\n"
+sdpg_loss: reverse_kl
+sdpg_beta_base: 1.0
+sdpg_beta_warmup_steps: 10
+sdpg_temperature: 1.0
+opd_exclude_eos: true
+use_chunked_distillation_loss: true
+
+# --- Training (2x H200 FSDP2: 2 GPUs * batch 1 * grad_accum 16 = 32 rows/step) ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 16
+num_train_epochs: 1
+learning_rate: 1.5e-05
+weight_decay: 0.01
+lr_scheduler_type: cosine
+warmup_steps: 8
+max_grad_norm: 1.0
+bf16: true
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+# --- Sequence Length (1 screenshot <= 1400px ~1400 tok + native to=self ~1000 tok + hint) ---
+max_length: 6144
+
+# --- Output ---
+output_dir: /vol/muse_clickwise/checkpoints/stage1-sdpg
+save_strategy: steps
+save_steps: 22
+eval_strategy: steps
+eval_steps: 22
+save_total_limit: 5
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+
+# --- Data ---
+dataset_num_proc: 4
+dataloader_num_workers: 2
+remove_unused_columns: false
+dataloader_drop_last: false
+
+# --- LoRA (vLLM-verified Glimmer language_model target regex, r=32 for zero general regression) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(original_attention\.)?(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+# --- Chat Template ---
+chat_template: jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja
+force_chat_template: true

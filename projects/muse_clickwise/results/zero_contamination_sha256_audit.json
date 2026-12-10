@@ -1,0 +1,30 @@
+{
+  "v2_train_total": 4000,
+  "v2_by_state": {
+    "disabled": 1000,
+    "actionable": 1000,
+    "blocked": 1000,
+    "missing": 1000
+  },
+  "v2_by_source": {
+    "os_atlas_linux_button": 700,
+    "screenspot_v2_mobile": 256,
+    "pil_ui_sim": 200,
+    "wave_ui_web": 728,
+    "os_atlas_linux_small_icon": 1088,
+    "os_atlas_linux_menu_item": 436,
+    "screenspot_v2_web": 212,
+    "screenspot_v2_desktop": 132,
+    "os_atlas_linux_wide_row": 176,
+    "wave_ui_ubuntu": 40,
+    "wave_ui_android": 32
+  },
+  "v2_by_platform": {
+    "ubuntu": 2688,
+    "android": 328,
+    "web": 984
+  },
+  "natural_disabled_candidates": 1000,
+  "sha256_overlap_with_clickwise": 0,
+  "zero_clickwise_in_train": true
+}

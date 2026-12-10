@@ -1,0 +1,68 @@
+# Muse-ClickWise-30B Stage 2v2 — Joint Vision-Tower + Multimodal-Projector + LLM Counterfactual VLM DPO
+# Key architectural upgrade over Stage-2 LLM-only DPO:
+#   lora_target_modules: "all-linear" adapts Glimmer's 50-layer Vision Tower + 3-linear Multimodal Projector
+#   + attention gate_proj + all 52 LLM layers jointly (per Halo muse-glimmer.md), enabling the visual encoder
+#   itself to sharpen grayed-out contrast on 22-25px Ubuntu open menus & 28-36px toolbar icons.
+# Key calibration upgrade:
+#   Trained on 1:1 balanced Actionable:Disabled counterfactual pairs combining real OS-Atlas/WaveUI/ScreenSpot
+#   twins + native Ubuntu GTK3 (Yaru/Adwaita) + native Ubuntu Qt5 open popup menus (QMenu/QToolBar/QDialog).
+
+model_name_or_path: /vol/muse_clickwise/merged/v2-sdpg-merged
+attn_implementation: flash_attention_3
+use_liger_kernel: false
+
+dataset:
+  - /vol/muse_clickwise/datasets/stage3_dpo_hf
+images_field: images
+
+# SFT-anchored DPO ([sigmoid, sft]) keeps rewards/chosen strictly positive with zero logp collapse
+loss_type:
+  - sigmoid
+  - sft
+loss_weights:
+  - 1.0
+  - 0.5
+beta: 0.1
+
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 8
+num_train_epochs: 2
+learning_rate: 2.0e-06
+weight_decay: 0.01
+lr_scheduler_type: cosine
+warmup_steps: 8
+max_grad_norm: 1.0
+bf16: true
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+max_length: 6144
+
+output_dir: /vol/muse_clickwise/checkpoints/stage3-vision-llm-dpo
+save_strategy: steps
+save_steps: 20
+eval_strategy: steps
+eval_steps: 20
+save_total_limit: 6
+save_only_model: true
+
+logging_steps: 1
+logging_first_step: true
+report_to: none
+
+dataset_num_proc: 4
+dataloader_num_workers: 2
+remove_unused_columns: false
+dataloader_drop_last: false
+
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+# Adapts ALL linear layers: 50-layer vision_tower + 3-linear multi_modal_projector + self_attn.gate_proj + LLM!
+lora_target_modules: "all-linear"
+
+chat_template: jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja
+force_chat_template: true

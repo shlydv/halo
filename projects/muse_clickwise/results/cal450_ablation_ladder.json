@@ -1,0 +1,21 @@
+{
+  "dev_split": "yoonsik-park/clickwise calibration.jsonl (N=450, 0 rows in train)",
+  "blind_test600_vs_conditions": {
+    "n": 576,
+    "base_conditions": {"overall": 81.16, "actionable": 84.67, "missing": 90.67, "blocked": 84.92, "disabled": 57.33, "avg_tok": 496.9, "avg_lat_s": 14.81},
+    "trained_vanilla": {"overall": 86.42, "actionable": 90.67, "missing": 83.33, "blocked": 99.21, "disabled": 64.0, "avg_tok": 256.2, "avg_lat_s": 10.99},
+    "delta_overall_pp": 5.26
+  },
+  "cal450_ladder": [
+    {"variant": "Always-Refuse [-1, -1]", "overall": 50.0, "actionable": 0.0, "false_refusal": 100.0, "missing": 100.0, "blocked": 100.0, "disabled": 100.0, "avg_tokens": 0.0},
+    {"variant": "Base Muse-Glimmer-30B (Vanilla)", "overall": 63.34, "actionable": 91.56, "false_refusal": 1.33, "missing": 74.67, "blocked": 5.33, "disabled": 25.33, "avg_tokens": 350.9},
+    {"variant": "v1 PoC SDPG (1400px)", "overall": 78.89, "actionable": 86.22, "false_refusal": 4.0, "missing": 78.67, "blocked": 98.67, "disabled": 37.33, "avg_tokens": 241.3},
+    {"variant": "v2 Controlled Pure SFT (beta=0, 1080p)", "overall": 80.45, "actionable": 91.56, "false_refusal": 1.33, "missing": 72.0, "blocked": 90.67, "disabled": 45.33, "avg_tokens": 292.6},
+    {"variant": "v2 Zero-Teacher SDPG (beta=1.0, 1080p)", "overall": 81.11, "actionable": 89.33, "false_refusal": 2.67, "missing": 77.33, "blocked": 96.0, "disabled": 45.33, "avg_tokens": 214.5},
+    {"variant": "Base Muse-Glimmer-30B (+Conditions prompt)", "overall": 82.89, "actionable": 91.11, "false_refusal": 1.78, "missing": 86.67, "blocked": 97.33, "disabled": 40.0, "avg_tokens": 439.7},
+    {"variant": "Stage-2v2 Unfrozen Vision+LLM DPO (all-linear, ckpt-60)", "overall": 84.44, "actionable": 88.0, "false_refusal": 3.56, "missing": 89.33, "blocked": 98.67, "disabled": 54.67, "avg_tokens": 251.4},
+    {"variant": "Stage-2v2 Unfrozen Vision+LLM DPO (all-linear, ckpt-80)", "overall": 82.66, "actionable": 86.22, "false_refusal": 7.11, "missing": 85.33, "blocked": 100.0, "disabled": 52.0, "avg_tokens": 255.5},
+    {"variant": "Stage-2 LLM-only DPO (v2+GTK3, ckpt-60)", "overall": 85.56, "actionable": 87.11, "false_refusal": 5.33, "missing": 94.67, "blocked": 100.0, "disabled": 57.33, "avg_tokens": 270.1},
+    {"variant": "Stage-2v3 Frozen-Vision LLM-only DPO (v2+GTK3+Qt5, ckpt-80 — FINAL)", "overall": 85.33, "actionable": 88.0, "false_refusal": 5.78, "missing": 88.0, "blocked": 100.0, "disabled": 60.0, "avg_tokens": 266.2}
+  ]
+}

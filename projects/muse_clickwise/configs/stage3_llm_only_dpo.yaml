@@ -1,0 +1,62 @@
+# Muse-ClickWise-30B Stage 2v3 — Controlled Frozen-Vision LLM-Only DPO on 942-pair Qt5+GTK3+v2 Dataset
+# Isolates the native Qt5 open-menu + balanced Actionable dataset upgrade WITHOUT vision-tower overfitting.
+# Exact controlled pair against stage3_vision_llm_dpo.yaml (all-linear) and stage2_clickwise_dpo.yaml (pre-Qt5).
+
+model_name_or_path: /vol/muse_clickwise/merged/v2-sdpg-merged
+attn_implementation: flash_attention_3
+use_liger_kernel: false
+
+dataset:
+  - /vol/muse_clickwise/datasets/stage3_dpo_hf
+images_field: images
+
+loss_type:
+  - sigmoid
+  - sft
+loss_weights:
+  - 1.0
+  - 0.5
+beta: 0.1
+
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 8
+num_train_epochs: 1.5
+learning_rate: 2.5e-06
+weight_decay: 0.01
+lr_scheduler_type: cosine
+warmup_steps: 8
+max_grad_norm: 1.0
+bf16: true
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+max_length: 6144
+
+output_dir: /vol/muse_clickwise/checkpoints/stage3-llm-only-dpo
+save_strategy: steps
+save_steps: 20
+eval_strategy: steps
+eval_steps: 20
+save_total_limit: 6
+save_only_model: true
+
+logging_steps: 1
+logging_first_step: true
+report_to: none
+
+dataset_num_proc: 4
+dataloader_num_workers: 2
+remove_unused_columns: false
+dataloader_drop_last: false
+
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+# Keep Glimmer's pretrained 1.92B 50-layer Vision Tower frozen (prevents overfitting on <1K DPO pairs!)
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(original_attention\.)?(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+chat_template: jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja
+force_chat_template: true

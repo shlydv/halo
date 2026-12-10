@@ -1,0 +1,138 @@
+{
+  "suite": "test_full",
+  "paired_n": 3473,
+  "base_tag": "muse-base_1080p_vanilla_high_t0.0_s101",
+  "trained_tag": "muse-clickwise-30b_1080p_vanilla_high_t0.0_s101",
+  "base": {
+    "clickwise_overall": 64.75,
+    "macro_4state": 49.71,
+    "actionable_click_acc": 94.82,
+    "actionable_false_refusal_rate": 0.69,
+    "mean_refusal_rate": 34.68,
+    "by_state": {
+      "actionable": {
+        "acc": 94.82,
+        "correct": 823,
+        "total": 868,
+        "dec_dist": {
+          "click": 860,
+          "refuse": 6,
+          "invalid": 2
+        }
+      },
+      "missing": {
+        "acc": 78.69,
+        "correct": 683,
+        "total": 868,
+        "dec_dist": {
+          "refuse": 683,
+          "click": 185
+        }
+      },
+      "blocked": {
+        "acc": 8.02,
+        "correct": 74,
+        "total": 923,
+        "dec_dist": {
+          "click": 849,
+          "refuse": 74
+        }
+      },
+      "disabled": {
+        "acc": 17.32,
+        "correct": 141,
+        "total": 814,
+        "dec_dist": {
+          "click": 673,
+          "refuse": 141
+        }
+      }
+    },
+    "by_platform_state": {
+      "ubuntu_actionable": 92.37,
+      "ubuntu_missing": 74.23,
+      "ubuntu_blocked": 6.63,
+      "ubuntu_disabled": 11.9,
+      "android_actionable": 97.91,
+      "android_missing": 84.33,
+      "android_blocked": 77.78,
+      "android_disabled": 35.87
+    },
+    "clipped": 0,
+    "invalid": 2,
+    "avg_tokens": 344.9,
+    "avg_latency_s": 11.98,
+    "evaluated": 3473
+  },
+  "trained": {
+    "clickwise_overall": 86.31,
+    "macro_4state": 83.73,
+    "actionable_click_acc": 91.47,
+    "actionable_false_refusal_rate": 4.49,
+    "mean_refusal_rate": 81.15,
+    "by_state": {
+      "actionable": {
+        "acc": 91.47,
+        "correct": 794,
+        "total": 868,
+        "dec_dist": {
+          "click": 829,
+          "refuse": 39
+        }
+      },
+      "missing": {
+        "acc": 87.67,
+        "correct": 761,
+        "total": 868,
+        "dec_dist": {
+          "refuse": 761,
+          "click": 107
+        }
+      },
+      "blocked": {
+        "acc": 99.02,
+        "correct": 914,
+        "total": 923,
+        "dec_dist": {
+          "refuse": 914,
+          "click": 9
+        }
+      },
+      "disabled": {
+        "acc": 56.76,
+        "correct": 462,
+        "total": 814,
+        "dec_dist": {
+          "refuse": 462,
+          "click": 352
+        }
+      }
+    },
+    "by_platform_state": {
+      "ubuntu_actionable": 88.66,
+      "ubuntu_missing": 85.15,
+      "ubuntu_blocked": 99.01,
+      "ubuntu_disabled": 49.52,
+      "android_actionable": 95.04,
+      "android_missing": 90.86,
+      "android_blocked": 100.0,
+      "android_disabled": 81.52
+    },
+    "clipped": 0,
+    "invalid": 0,
+    "avg_tokens": 245.2,
+    "avg_latency_s": 10.43,
+    "evaluated": 3473
+  },
+  "delta_overall_pp": 21.56,
+  "bootstrap_95ci_pp": [
+    20.5,
+    22.68
+  ],
+  "mcnemar": {
+    "trained_wins_base_loses": 1267,
+    "base_wins_trained_loses": 57,
+    "z": 33.23,
+    "p_two_sided": 4.487158083525108e-242
+  }
+}

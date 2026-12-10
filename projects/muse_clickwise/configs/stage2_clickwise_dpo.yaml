@@ -1,0 +1,62 @@
+# Muse-ClickWise-30B Stage 2 — SFT-Anchored Counterfactual Twin On-Policy VLM DPO
+# Trains over merged v2-sdpg weights with rpo_alpha=0.5 (prevents chosen-reward drift!) and conservative lr=3e-6.
+# Pairs on-policy mistakes on matched counterfactual UI twins (Actionable <-> Disabled <-> Blocked <-> Missing).
+
+model_name_or_path: /vol/muse_clickwise/merged/v2-sdpg-merged
+attn_implementation: flash_attention_3
+use_liger_kernel: false
+
+dataset:
+  - /vol/muse_clickwise/datasets/stage2_dpo_hf
+images_field: images
+
+# SFT-anchored DPO ([sigmoid, sft]) so rewards/chosen stays positive while pushing margin up!
+loss_type:
+  - sigmoid
+  - sft
+loss_weights:
+  - 1.0
+  - 0.5
+beta: 0.1
+
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 8
+num_train_epochs: 2
+learning_rate: 2.5e-06
+weight_decay: 0.01
+lr_scheduler_type: cosine
+warmup_steps: 8
+max_grad_norm: 1.0
+bf16: true
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+max_length: 6144
+
+output_dir: /vol/muse_clickwise/checkpoints/stage2-dpo
+save_strategy: steps
+save_steps: 15
+eval_strategy: steps
+eval_steps: 15
+save_total_limit: 6
+save_only_model: true
+
+logging_steps: 1
+logging_first_step: true
+report_to: none
+
+dataset_num_proc: 4
+dataloader_num_workers: 2
+remove_unused_columns: false
+dataloader_drop_last: false
+
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(original_attention\.)?(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+chat_template: jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja
+force_chat_template: true

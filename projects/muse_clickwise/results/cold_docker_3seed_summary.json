@@ -1,0 +1,32 @@
+{
+  "container": "public.ecr.aws/whitecircle/halo:vllm-0.32.0 (unmodified stock image, 0 extra pip installs)",
+  "hardware": "1x H200",
+  "n_test_per_seed": 240,
+  "seeds": [101, 102, 103],
+  "temperature": 0.2,
+  "base": {
+    "model": "meta-models/Muse-Glimmer-30B",
+    "revision": "1297fd7dfeac4598948a5d15886968435c81c2b7",
+    "clickwise_overall_mean": 66.25,
+    "clickwise_overall_std": 1.1,
+    "actionable_mean": 96.94,
+    "false_refusal_mean": 0.83,
+    "missing_mean": 77.5,
+    "blocked_mean": 7.5,
+    "disabled_mean": 21.67,
+    "avg_tokens_mean": 319.6
+  },
+  "trained": {
+    "model": "SahilY/Muse-ClickWise-30B",
+    "clickwise_overall_mean": 88.33,
+    "clickwise_overall_std": 1.26,
+    "actionable_mean": 95.0,
+    "false_refusal_mean": 2.78,
+    "missing_mean": 87.5,
+    "blocked_mean": 96.67,
+    "disabled_mean": 60.83,
+    "avg_tokens_mean": 237.7,
+    "wall_s": 1099.3
+  },
+  "delta_overall_pp": 22.08
+}
