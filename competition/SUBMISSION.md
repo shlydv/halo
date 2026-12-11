@@ -1,10 +1,11 @@
 # Muse-ClickWise-30B: Zero-Teacher Counterfactual Self-Distillation & Multi-Toolkit VLM DPO for Actionability-Aware Computer-Use Agents
 
 **Track:** `ft-meta` (`meta-models/Muse-Glimmer-30B`, rev `1297fd7dfeac4598948a5d15886968435c81c2b7`, Apache-2.0) + Partner Track `modal`  
-**Team Lead:** Sahil Yadav (`SahilY`)  
+**Submitted Branch:** `muse-clickwise`  
+**Team lead:** `@shlydv` (Sahil Yadav)  
 **Public Model Weights (Apache-2.0):** [https://huggingface.co/SahilY/Muse-ClickWise-30B](https://huggingface.co/SahilY/Muse-ClickWise-30B)  
 **Public Decontaminated Training Dataset (`0` ClickWise rows):** [https://huggingface.co/datasets/SahilY/Muse-ClickWise-30B-data](https://huggingface.co/datasets/SahilY/Muse-ClickWise-30B-data)  
-**Live Interactive Visual Inspector & Benchmark Space:** [https://huggingface.co/spaces/SahilY/Muse-ClickWise-30B-demo](https://huggingface.co/spaces/SahilY/Muse-ClickWise-30B-demo)
+**Live Interactive Visual Inspector & Full Writeup Space:** [https://huggingface.co/spaces/SahilY/Muse-ClickWise-30B-demo](https://huggingface.co/spaces/SahilY/Muse-ClickWise-30B-demo)
 
 ---
 
@@ -50,6 +51,8 @@ We post-trained **`Muse-ClickWise-30B`** using **White Circle Halo 1.3.0** with 
 | Android `Missing` | 84.33% | **90.86%** | **+6.53pp** |
 | Android `Blocked` | 77.78% | **100.00%** | **+22.22pp** |
 | **Android `Disabled`** | **35.87%** | **81.52%** | **+45.65pp (`2.27×`)** |
+
+*Cross-OS Generalization Note:* Our Stage-2 native OS harvesters captured **100% Ubuntu Linux (`GTK3` + `Qt5`)** controls and **zero Android screenshots**, yet unseen Android `Disabled` accuracy surged **`+45.65pp` (`35.87% → 81.52%`)** and Android `Blocked` hit **`100.00%`**, demonstrating transfer of visual actionability semantics rather than Linux-specific overfitting.
 
 ### Head-to-Head vs Prompt Engineering (`Base +Conditions` on Blind `test_600`, N=576)
 | Model (`test_600`, N=576 Blind Items) | **Overall** | `Actionable` | `Missing` | `Blocked` | `Disabled` | Avg Tokens | Wall Latency |
@@ -132,11 +135,14 @@ All variants tested during development are reported transparently below:
 ---
 
 ## 7. Team Lead, Reproducibility & Platforms Used
-- **Team Lead:** Sahil Yadav (`SahilY`)
-- **Platforms Used:**
-  - **White Circle Halo 1.3.0** (`scripts/training/distillation/self_distill.py`, `scripts/training/preference/dpo.py`, `public.ecr.aws/whitecircle/halo:hopper` & `halo:vllm-0.32.0`) for all FSDP2 training and cold Docker verification.
-  - **Modal** (`2× H200` GPUs for training, sharded vLLM rollouts, and 3,473-item blind test evaluation; headless CPU containers for native Ubuntu 24.04 `GTK3`/`Qt5` `Xvfb` data harvesting and HF Hub transfers; ~`$38` total compute).
-  - **Hugging Face Hub & Spaces** for hosting public Apache-2.0 weights (`SahilY/Muse-ClickWise-30B`), decontaminated datasets (`SahilY/Muse-ClickWise-30B-data`), and the live visual demo Space (`SahilY/Muse-ClickWise-30B-demo`).
+- **Team lead:** `@shlydv` (Sahil Yadav)
+- **Submitted Branch:** `muse-clickwise`
+- **Platforms used:**
+  - **Modal (Partner Track `modal`, ~`$38` total compute):**
+    - *What ran where:* Modal `2× H200` GPU containers (running stock `public.ecr.aws/whitecircle/halo:hopper` and `halo:vllm-0.32.0`) executed Stage-1 SDPG (`self_distill.py`), Stage-2 SFT-anchored VLM DPO (`dpo.py`), controlled SFT-only and unfrozen `all-linear` Vision-Tower ablations, sharded vLLM rollouts, full 3,473-item blind `ClickWise` evaluation, 3-seed cold Docker verification, and general non-regression gates. Modal CPU-only Ubuntu 24.04 containers (~`$0.13`) ran headless `Xvfb` native `GTK3` (504 twins) and `Qt5` (640 twins) open-menu counterfactual harvesters plus HF Hub transfers.
+    - *Why Modal:* Fast serverless provisioning of `2× H200` nodes backed by a persistent shared volume enabled rapid iteration across FSDP2 training, sharded 1080p inference, and isolated Linux desktop `Xvfb` harvesting with zero cluster management overhead.
+  - **White Circle Halo 1.3.0:** (`scripts/training/distillation/self_distill.py`, `scripts/training/preference/dpo.py`, `public.ecr.aws/whitecircle/halo:hopper` & `halo:vllm-0.32.0`) for all FSDP2 training and cold Docker verification.
+  - **Hugging Face Hub & Spaces:** Public hosting of Apache-2.0 weights (`SahilY/Muse-ClickWise-30B`), decontaminated datasets (`SahilY/Muse-ClickWise-30B-data`), and the live visual writeup & inspector Space (`SahilY/Muse-ClickWise-30B-demo`).
 - **One-Command Cold Docker Reproduction (`< 19 min` on 1× H200):**
   ```bash
   bash projects/muse_clickwise/run_eval_clickwise.sh --model meta-models/Muse-Glimmer-30B --revision 1297fd7dfeac4598948a5d15886968435c81c2b7 --tag base_3seed
