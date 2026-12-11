@@ -106,3 +106,9 @@ Key takeaways: (1) Native 1080p beat 1400px by `+8pp` on Disabled; (2) SDPG beat
   bash projects/muse_clickwise/run_eval_clickwise.sh --model meta-models/Muse-Glimmer-30B --revision 1297fd7dfeac4598948a5d15886968435c81c2b7 --tag base_3seed
   bash projects/muse_clickwise/run_eval_clickwise.sh --model SahilY/Muse-ClickWise-30B --tag trained_3seed
   ```
+
+---
+
+## Acknowledgment
+
+- Rules read and accepted by: `@shlydv`, 2026-12-11
