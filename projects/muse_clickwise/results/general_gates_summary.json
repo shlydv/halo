@@ -3,12 +3,33 @@
   "base": {
     "gsm8k_100": {"acc": 97.0, "format_leaks": 0, "n": 100},
     "cvbench3d_100": {"acc": 92.0, "format_leaks": 0, "n": 100},
-    "ifeval_sanity_60": {"nonempty_clean_pct": 93.3, "format_leaks": 0, "n": 60}
+    "ifeval_full_541": {
+      "verifier": "official programmatic google/IFEval (lm_eval.tasks.ifeval.utils)",
+      "n_prompts": 541,
+      "n_instructions": 834,
+      "prompt_level_strict_acc": 91.31,
+      "prompt_level_loose_acc": 92.61,
+      "inst_level_strict_acc": 93.41,
+      "inst_level_loose_acc": 94.48,
+      "format_leaks": 0,
+      "avg_tokens": 841.1
+    }
   },
   "trained": {
     "model": "SahilY/Muse-ClickWise-30B",
     "gsm8k_100": {"acc": 98.0, "format_leaks": 0, "n": 100},
     "cvbench3d_100": {"acc": 92.0, "format_leaks": 0, "n": 100},
-    "ifeval_sanity_60": {"nonempty_clean_pct": 96.7, "format_leaks": 0, "n": 60}
-  }
+    "ifeval_full_541": {
+      "verifier": "official programmatic google/IFEval (lm_eval.tasks.ifeval.utils)",
+      "n_prompts": 541,
+      "n_instructions": 834,
+      "prompt_level_strict_acc": 91.31,
+      "prompt_level_loose_acc": 92.79,
+      "inst_level_strict_acc": 93.76,
+      "inst_level_loose_acc": 94.84,
+      "format_leaks": 0,
+      "avg_tokens": 751.1
+    }
+  },
+  "total_format_leaks": "0 / 741"
 }

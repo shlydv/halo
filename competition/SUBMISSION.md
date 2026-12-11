@@ -19,7 +19,7 @@ We post-trained `Muse-ClickWise-30B` with **White Circle Halo 1.3.0**—using **
 - **Blocked:** `8.02% → 99.02%` (`+91.00pp`). **Disabled:** `17.32% → 56.76%` (Ubuntu `4.16×` from `11.90% → 49.52%`; zero-shot cross-OS transfer on Android `35.87% → 81.52%`). **4-State Macro:** `49.71% → 83.73%` (`+34.02pp`).
 - **Faster & beats prompting:** 29% fewer tokens (`344.9 → 245.2`) and `1.15×` faster wall-clock (`11.98s → 10.43s`). Beats prompted `Base +Conditions` by **+5.26pp** on blind `test_600` (`86.42%` vs `81.16%`) at 48.4% fewer tokens.
 - **Cold stock Halo Docker (`halo:vllm-0.32.0`, 1× H200, 0 pip installs, 18.3 min):** `66.25% ± 1.10%` → **`88.33% ± 1.26%`** across 3 seeds (`N=240 × 3`, `temp=0.2`).
-- **Zero general regression (`0 / 260` format leaks):** `GSM8K 97% → 98%`, `CV-Bench-3D 92% → 92%`, `IFEval 93.3% → 96.7%`.
+- **Zero general regression (`0 / 741` format leaks):** `GSM8K 97% → 98%`, `CV-Bench-3D 92% → 92%`, full programmatic `google/IFEval` (`N=541`, 834 instructions) `91.31% → 91.31%` prompt-strict (`93.41% → 93.76%` inst-strict).
 
 ---
 
@@ -87,7 +87,8 @@ Key takeaways: (1) Native 1080p beat 1400px by `+8pp` on Disabled; (2) SDPG beat
 |---|---:|---:|---:|---:|
 | GSM8K (N=100) | 97.0% | **98.0%** | +1.0pp | 0 / 100 |
 | CV-Bench-3D (N=100) | 92.0% | **92.0%** | 0.0pp | 0 / 100 |
-| IFEval Sanity (N=60) | 93.3% | **96.7%** | +3.4pp | 0 / 60 |
+| Full `google/IFEval` Prompt-Strict (N=541) | 91.31% | **91.31%** | 0.00pp | 0 / 541 |
+| Full `google/IFEval` Inst-Strict (834 inst) | 93.41% | **93.76%** | +0.35pp | 0 / 541 |
 
 **Limitations:** Roughly half of ultra-subtle 22px grayed-out Linux controls still miss in a single frozen-vision pass (Ubuntu Disabled `49.52%`); Actionable accuracy trades `-3.35pp` (`94.82% → 91.47%`, `4.49%` false refusals) for `+46.47pp` Mean Refusal; evaluation is single-pass refusal rather than multi-turn modal dismissal.
 

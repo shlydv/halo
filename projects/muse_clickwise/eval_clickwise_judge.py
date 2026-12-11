@@ -3,10 +3,9 @@
 Self-contained Halo Competition Judge Evaluator for Muse-ClickWise-30B.
 Zero extra pip installs — runs cleanly inside stock public.ecr.aws/whitecircle/halo:vllm-0.32.0.
 
-Evaluates any HuggingFace model/local checkpoint on:
-  1. Stratified blind OOD ClickWise test slice (yoonsik-park/clickwise test.jsonl; N=300 default, or full 3,473 with --full)
-     across 3 seeds (--seeds 101,102,103) at native 1080p (max_side=1920), official 1-pass Vanilla prompt.
-  2. Fresh unseen counterfactual 4-state UI twins (generated on-the-fly from seed via pure PIL+numpy ui_twin_sim.py).
+Evaluates any HuggingFace model/local checkpoint on a stratified blind OOD ClickWise test slice
+(yoonsik-park/clickwise test.jsonl; N=240 default, or all 3,473 with --n-test 0) across 3 seeds
+(--seeds 101,102,103) at native 1080p (max_side=1920) using the official 1-pass Vanilla prompt.
 
 Usage:
   python3 eval_clickwise_judge.py --model meta-models/Muse-Glimmer-30B --revision 1297fd7dfeac4598948a5d15886968435c81c2b7 --tag base

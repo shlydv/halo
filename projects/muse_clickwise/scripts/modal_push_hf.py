@@ -83,7 +83,8 @@ Standard GUI grounding VLMs blindly emit click coordinates even when the target 
 |---|---:|---:|---:|
 | GSM8K (N=100) | 97.0% | **98.0%** (+1.0pp) | 0 / 100 |
 | CV-Bench-3D (N=100) | 92.0% | **92.0%** (+0.0pp) | 0 / 100 |
-| IFEval Clean Sanity (N=60) | 93.3% | **96.7%** (+3.4pp) | 0 / 60 |
+| Full `google/IFEval` Prompt-Strict (N=541) | 91.31% | **91.31%** (+0.00pp) | 0 / 541 |
+| Full `google/IFEval` Inst-Strict (834 inst) | 93.41% | **93.76%** (+0.35pp) | 0 / 541 |
 
 ## Usage (vLLM 0.32.0)
 Serve directly as standard BF16 `MuseGlimmerForConditionalGeneration` (zero adapters or wrapper scripts required):
