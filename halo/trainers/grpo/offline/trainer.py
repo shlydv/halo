@@ -220,11 +220,12 @@ class OfflineGRPOTrainer(
             and not parallelism_config.is_pp_mode
             and not parallelism_config.is_tp_mode
             and parallelism_config.stage_world_size >= 8
+            and not parallelism_config.use_hsdp
             and not parallelism_config.fsdp_reshard_after_forward
             and parallelism_config.fsdp_reshard_after_backward
             and not parallelism_config.fsdp_defer_grad_sync
             and env_flag("HALO_MUSE_ZERO3_NO_GC", True)
-            and torch.cuda.get_device_properties(0).total_memory >= 120 * 1024**3
+            and torch.cuda.get_device_properties(torch.cuda.current_device()).total_memory >= 120 * 1024**3
         )
         self._dp_balances_microbatches = (
             self._packs_microbatches
@@ -245,6 +246,8 @@ class OfflineGRPOTrainer(
             parallelism_config.fsdp_reshard_after_forward = True
             if self._dp_balances_microbatches:
                 base_transformers_model(model)._halo_fsdp_unsharded_tail_layers = 16
+        if self._packs_microbatches:
+            base_transformers_model(model)._halo_fsdp_isolate_vision = True
         dist_kwargs = self._init_distributed_config(
             kwargs,
             training_args=args,

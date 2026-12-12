@@ -11,7 +11,6 @@ from enum import IntEnum
 from typing import ClassVar
 
 import torch
-import torch.distributed as dist
 import torch.nn.functional as F
 from torch import nn
 from trl import GRPOTrainer
@@ -460,33 +459,20 @@ class LogprobScoringMixin(HiddenStateForwardMixin):
             _completion_window(entropies.split(widths), logits_to_keep) if compute_entropy else None,
         )
 
-    def _apply_dynamic_muse_gc(self, unwrapped_model, packed_tokens: int, device: torch.device) -> None:
-        """World-synced per-step selective checkpointing on Muse Glimmer once Trainer has enabled GC."""
+    def _apply_dynamic_muse_gc(self, unwrapped_model) -> None:
+        """Apply selective gradient checkpointing on Muse Glimmer once Trainer has enabled GC."""
         if not self.model.training:
             return
         fixed_keep = getattr(self, "_muse_gc_fixed_keep", None)
-        budget_mb = getattr(self, "_muse_dynamic_gc_budget_mb", 0.0)
-        if fixed_keep is None and budget_mb <= 0.0:
+        if fixed_keep is None:
             return
         first_log = not getattr(self, "_muse_gc_logged", False)
-        if fixed_keep is not None:
-            if configure_muse_selective_checkpointing(unwrapped_model, fixed_keep, log=first_log):
-                self._muse_gc_logged = True
-            return
-        tok_tensor = torch.tensor([packed_tokens], dtype=torch.int64, device=device)
-        if dist.is_initialized() and dist.get_world_size() > 1:
-            dist.all_reduce(tok_tensor, op=dist.ReduceOp.MAX)
-        world_max_tok = max(int(tok_tensor.item()), 1)
-        # Incremental activation cost per uncheckpointed layer with memory-saving SwiGLU MLP (~0.175 MB/tok/layer).
-        uncheckpointed = int(budget_mb / (0.175 * world_max_tok))
-        total_layers = getattr(getattr(unwrapped_model.config, "text_config", unwrapped_model.config), "num_hidden_layers", 52)
-        keep = max(0, total_layers - uncheckpointed)
-        if configure_muse_selective_checkpointing(unwrapped_model, keep, log=first_log):
+        if configure_muse_selective_checkpointing(unwrapped_model, fixed_keep, log=first_log):
             self._muse_gc_logged = True
 
     def _packed_hidden_state(self, unwrapped_model, rows):
         """Hidden states at the rows' scored positions, from one backbone call under one EP capacity scope."""
-        self._apply_dynamic_muse_gc(unwrapped_model, rows.input_ids.size(1), rows.input_ids.device)
+        self._apply_dynamic_muse_gc(unwrapped_model)
         bump_forward_generation()
         backbone = hidden_state_backbone(unwrapped_model)
         hidden = backbone(

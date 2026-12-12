@@ -412,7 +412,8 @@ def apply_fsdp2_per_layer(
                 f"    - Hybrid FSDP2: {zero3_units}/{len(units)} ZeRO-3 (reshard) + "
                 f"{len(units) - zero3_units}/{len(units)} ZeRO-2 (unsharded tail) + unsharded root head"
             )
-        if env_flag("HALO_FSDP_PREFETCH", True) and len(unit_roots) > 1:
+        is_looped = any(c > 1 for c in layer_calls.values())
+        if env_flag("HALO_FSDP_PREFETCH", True) and not is_looped and len(unit_roots) > 1:
             prefetch_depth = 2 if reshard_after_forward else 1
             for idx, root in enumerate(unit_roots):
                 fwd_targets = unit_roots[idx + 1 : idx + 1 + prefetch_depth]
@@ -421,14 +422,18 @@ def apply_fsdp2_per_layer(
                 bwd_targets = [
                     unit_roots[j]
                     for j in range(idx - 1, max(-1, idx - 1 - prefetch_depth), -1)
-                    if (unit_reshard_flags[j] if hybrid_tail else True)
+                    if unit_reshard_flags[j]
                 ]
                 if bwd_targets and hasattr(root, "set_modules_to_backward_prefetch"):
                     root.set_modules_to_backward_prefetch(bwd_targets)
-        # Isolate multimodal vision submodules into their own FSDP2 groups before sharding embed_backbone so
-        # text-only training never all-gathers unused vision weights (~3.8 GiB on Muse Glimmer) every step.
+        # Isolate multimodal vision submodules into their own FSDP2 groups when requested (text-only runs)
+        # so unused vision weights (~3.8 GiB on Muse Glimmer) are not all-gathered every step.
         isolated_vision = []
-        if config_declares_multimodality(getattr(model, "config", None)) and env_flag("HALO_FSDP_ISOLATE_VISION", True):
+        isolate_vision = env_flag(
+            "HALO_FSDP_ISOLATE_VISION",
+            bool(getattr(base_transformers_model(model), "_halo_fsdp_isolate_vision", False)),
+        )
+        if config_declares_multimodality(getattr(model, "config", None)) and isolate_vision:
             for v_attr in ("vision_tower", "vision_adapter", "vision_projection"):
                 v_mod = getattr(embed_backbone, v_attr, None)
                 if isinstance(v_mod, nn.Module) and any(True for _ in v_mod.parameters()):
@@ -439,6 +444,7 @@ def apply_fsdp2_per_layer(
         sharded += 1
         if (
             env_flag("HALO_FSDP_PREFETCH", True)
+            and not is_looped
             and unit_roots
             and hasattr(embed_backbone, "set_modules_to_forward_prefetch")
         ):
@@ -455,7 +461,7 @@ def apply_fsdp2_per_layer(
         sharded += 1
 
     if config_declares_multimodality(getattr(model, "config", None)):
-        agree_targets = set(isolated_vision) if (layers is not None and isolated_vision) else {embed_backbone, model}
+        agree_targets = {embed_backbone, model, *isolated_vision}
         for module in agree_targets:
             _agree_grad_presence_before_reducing(module)
     return sharded

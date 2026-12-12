@@ -13,8 +13,6 @@ from halo.trainers.grpo.objective.offline_loss import (
 )
 from halo.trainers.grpo.offline.dp_balance import lpt_assign_buckets
 
-pytestmark = pytest.mark.cpu
-
 
 def test_lpt_assign_buckets_balances_and_covers_all_items() -> None:
     lengths = [100, 100, 100, 100, 900, 900, 900, 900]
@@ -78,3 +76,7 @@ def test_lpt_repartition_preserves_offline_loss_and_gradients(loss_type: str) ->
     l2, g2 = run(bal)
     assert abs(l1 - l2) < 1e-6
     assert max((a - b).abs().max().item() for a, b in zip(g1, g2, strict=True)) < 1e-6
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

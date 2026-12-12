@@ -54,6 +54,12 @@ def _native_muse_rms_norm_forward(self, hidden_states: torch.Tensor) -> torch.Te
     return out.to(hidden_states.dtype)
 
 
+def _fast_muse_centered_rms_norm_forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
+    if hidden_states.is_cuda and LigerRMSNorm is not None:
+        return LigerRMSNorm.forward(self, hidden_states)
+    return self._halo_orig_centered_norm_forward(hidden_states)
+
+
 def _fused_muse_mlp_forward(self, x: torch.Tensor) -> torch.Tensor:
     return self.down_proj(self._halo_muse_glu(self.gate_proj(x), self.up_proj(x)))
 
@@ -177,7 +183,8 @@ def apply_muse_glimmer_fast_kernels(model: nn.Module) -> bool:
             mod.casting_mode = "gemma"
             mod.in_place = False
             mod.row_mode = None
-            mod.forward = types.MethodType(LigerRMSNorm.forward, mod)
+            mod._halo_orig_centered_norm_forward = mod.forward
+            mod.forward = types.MethodType(_fast_muse_centered_rms_norm_forward, mod)
             counts["centered_norm"] += 1
         elif cls_name == "MuseGlimmerRMSNorm":
             mod.forward = types.MethodType(_native_muse_rms_norm_forward, mod)

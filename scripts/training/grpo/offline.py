@@ -27,7 +27,6 @@ from halo.entrypoints.data_setup import (
 from halo.entrypoints.model_setup import (
     apply_prompt_completion_window,
     default_padded_attn_implementation,
-    fetch_checkpoint_config,
     install_resolved_tokenizer,
     load_export_processor,
     load_model_and_tokenizer,
@@ -195,7 +194,13 @@ def main():
         and not parallelism_config.is_pp_mode
         and env_flag("HALO_OFFLINE_GRPO_PACK", True)
         and requested_attn == "sdpa"
-        and is_muse_glimmer_model(fetch_checkpoint_config(model_config, tag="offline_pack_attn"))
+        and is_muse_glimmer_model(
+            probe_checkpoint(
+                model_config.model_name_or_path,
+                revision=model_config.model_revision,
+                trust_remote_code=model_config.trust_remote_code,
+            )[0]
+        )
     ):
         requested_attn = None
     if is_vlm:

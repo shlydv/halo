@@ -27,7 +27,7 @@ def _muse_softcap_sel_logsm_fwd_kernel(
     INV_SOFTCAP: tl.constexpr,
     BLOCK_V: tl.constexpr,
 ):
-    row = tl.program_id(0)
+    row = tl.program_id(0).to(tl.int64)
     raw_row = RAW_PTR + row * stride_m
     tgt = tl.load(TGT_PTR + row)
 
@@ -75,7 +75,7 @@ def _muse_softcap_sel_logsm_bwd_kernel(
     INV_SOFTCAP: tl.constexpr,
     BLOCK_V: tl.constexpr,
 ):
-    row = tl.program_id(0)
+    row = tl.program_id(0).to(tl.int64)
     raw_row = RAW_PTR + row * stride_m
     tgt = tl.load(TGT_PTR + row)
     lse = tl.load(LSE_PTR + row)
