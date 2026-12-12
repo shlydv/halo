@@ -248,6 +248,7 @@ class OfflineGRPOTrainer(
                 base_transformers_model(model)._halo_fsdp_unsharded_tail_layers = 16
         if self._packs_microbatches:
             base_transformers_model(model)._halo_fsdp_isolate_vision = True
+            base_transformers_model(model)._halo_fsdp_prefetch = True
         dist_kwargs = self._init_distributed_config(
             kwargs,
             training_args=args,

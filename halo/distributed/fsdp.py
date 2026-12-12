@@ -377,6 +377,7 @@ def apply_fsdp2_per_layer(
 
     sharded = 0
     split_off: list[str] = []
+    isolated_vision: list[nn.Module] = []
     if layers is not None:
         head = find_mtp_head(model)
         trunk = [layer for layer in layers if layer is not head]
@@ -413,7 +414,11 @@ def apply_fsdp2_per_layer(
                 f"{len(units) - zero3_units}/{len(units)} ZeRO-2 (unsharded tail) + unsharded root head"
             )
         is_looped = any(c > 1 for c in layer_calls.values())
-        if env_flag("HALO_FSDP_PREFETCH", True) and not is_looped and len(unit_roots) > 1:
+        prefetch_enabled = env_flag(
+            "HALO_FSDP_PREFETCH",
+            bool(getattr(base_transformers_model(model), "_halo_fsdp_prefetch", False)),
+        )
+        if prefetch_enabled and not is_looped and len(unit_roots) > 1:
             prefetch_depth = 2 if reshard_after_forward else 1
             for idx, root in enumerate(unit_roots):
                 fwd_targets = unit_roots[idx + 1 : idx + 1 + prefetch_depth]
@@ -428,7 +433,6 @@ def apply_fsdp2_per_layer(
                     root.set_modules_to_backward_prefetch(bwd_targets)
         # Isolate multimodal vision submodules into their own FSDP2 groups when requested (text-only runs)
         # so unused vision weights (~3.8 GiB on Muse Glimmer) are not all-gathered every step.
-        isolated_vision = []
         isolate_vision = env_flag(
             "HALO_FSDP_ISOLATE_VISION",
             bool(getattr(base_transformers_model(model), "_halo_fsdp_isolate_vision", False)),
@@ -443,7 +447,7 @@ def apply_fsdp2_per_layer(
         _shard(embed_backbone, reserved=root_reserved)
         sharded += 1
         if (
-            env_flag("HALO_FSDP_PREFETCH", True)
+            prefetch_enabled
             and not is_looped
             and unit_roots
             and hasattr(embed_backbone, "set_modules_to_forward_prefetch")
