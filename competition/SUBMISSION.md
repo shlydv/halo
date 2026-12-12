@@ -103,8 +103,8 @@ Key takeaways: (1) Native 1080p beat 1400px by `+8pp` on Disabled; (2) SDPG beat
   - **Hugging Face Hub & Spaces:** Public Apache-2.0 weights, decontaminated data, and static demo Space.
 - **Cold Docker 3-seed reproduction (`< 19 min`, 1× H200, 0 pip installs):**
   ```bash
-  bash projects/muse_clickwise/run_eval_clickwise.sh --model meta-models/Muse-Glimmer-30B --revision 1297fd7dfeac4598948a5d15886968435c81c2b7 --tag base_3seed
-  bash projects/muse_clickwise/run_eval_clickwise.sh --model SahilY/Muse-ClickWise-30B --tag trained_3seed
+  bash projects/muse_clickwise/run_eval_clickwise.sh --model meta-models/Muse-Glimmer-30B --revision 1297fd7dfeac4598948a5d15886968435c81c2b7 --tag base_3seed --out-dir /tmp/clickwise_judge_results
+  bash projects/muse_clickwise/run_eval_clickwise.sh --model SahilY/Muse-ClickWise-30B --tag trained_3seed --out-dir /tmp/clickwise_judge_results
   ```
 
 ---

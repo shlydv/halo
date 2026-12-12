@@ -8,7 +8,7 @@ description: "Post-trains meta-models/Muse-Glimmer-30B via Halo 1.3.0 (Stage 1 n
 base_commit: "d18283633f241412d888c2d9a3c3858698be38bd"
 
 run:
-  command: "bash projects/muse_clickwise/run_eval_clickwise.sh --model SahilY/Muse-ClickWise-30B --tag trained_3seed"
+  command: "bash projects/muse_clickwise/run_eval_clickwise.sh --model SahilY/Muse-ClickWise-30B --tag trained_3seed --out-dir /tmp/clickwise_judge_results"
   config: "projects/muse_clickwise/configs/stage3_llm_only_dpo.yaml"
   gpus: 1
   hardware: "H200"
@@ -53,7 +53,7 @@ finetune:
   dataset_code: "projects/muse_clickwise/scripts/modal_clickwise_v2_data.py"
   generated_with:
     - "modal: meta-models/Muse-Glimmer-30B"
-  eval_command: "bash projects/muse_clickwise/run_eval_clickwise.sh --model <model> --tag <tag>"
+  eval_command: "bash projects/muse_clickwise/run_eval_clickwise.sh --model <model> --tag <tag> --out-dir /tmp/clickwise_judge_results"
   eval_data: "yoonsik-park/clickwise (test.jsonl, 3,473 blind OOD items), openai/gsm8k, nyu-visionx/CV-Bench (3D), google/IFEval"
   post: "https://huggingface.co/spaces/SahilY/Muse-ClickWise-30B-demo"
 
