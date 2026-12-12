@@ -27,6 +27,7 @@ from halo.entrypoints.data_setup import (
 from halo.entrypoints.model_setup import (
     apply_prompt_completion_window,
     default_padded_attn_implementation,
+    fetch_checkpoint_config,
     install_resolved_tokenizer,
     load_export_processor,
     load_model_and_tokenizer,
@@ -42,12 +43,14 @@ from halo.entrypoints.script import (
     run_trainer,
     with_distributed_teardown,
 )
+from halo.env import env_flag
 from halo.model_loading.dtype import resolve_training_dtype
 from halo.model_loading.parallel.frozen_models import load_frozen_reference_model
 from halo.model_loading.parallel.loader import resolve_policy_attn_implementation
 from halo.model_loading.parallel.model_source import probe_checkpoint
 from halo.model_loading.parallel.peft_setup import configure_adapter_training, wraps_in_peft_model
 from halo.models.attention.gpt_oss_sinks import SinksPolicy
+from halo.models.muse_glimmer_fast import is_muse_glimmer_model
 from halo.runtime.collectives import barrier
 from halo.trainers.grpo.offline.offline_rules import (
     forwards_rows_alone,
@@ -181,9 +184,20 @@ def main():
     )
 
     # Padded batches: the CP collator right-pads full rows, the non-CP layout left-pads prompts.
+    # For text-only packed Muse Glimmer offline GRPO, leave attn_default=None so Halo selects varlen FA3/FA4.
     requested_attn = default_padded_attn_implementation(
         model_config, sinks_reset=args.reset_sinks, context_parallel=parallelism_config.is_cp_mode
     )
+    if (
+        not is_vlm
+        and model_config.attn_implementation is None
+        and not parallelism_config.is_cp_mode
+        and not parallelism_config.is_pp_mode
+        and env_flag("HALO_OFFLINE_GRPO_PACK", True)
+        and requested_attn == "sdpa"
+        and is_muse_glimmer_model(fetch_checkpoint_config(model_config, tag="offline_pack_attn"))
+    ):
+        requested_attn = None
     if is_vlm:
         _reject_image_batches_cut_per_row(
             args, offline_grpo_config, model_config, dist_args, parallelism_config, requested_attn

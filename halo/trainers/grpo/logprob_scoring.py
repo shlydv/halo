@@ -11,6 +11,7 @@ from enum import IntEnum
 from typing import ClassVar
 
 import torch
+import torch.distributed as dist
 import torch.nn.functional as F
 from torch import nn
 from trl import GRPOTrainer
@@ -23,13 +24,14 @@ from halo.distributed.expert_parallel.deepep.capacity import bump_forward_genera
 from halo.distributed.tensor_parallel.hf_plan import plan_shards_param
 from halo.distributed.tensor_parallel.local_linears import runs_local_forward
 from halo.model_loading.tokenizer_setup import resolve_tokenizer
-from halo.models.attention.selection import effective_attn_implementation
+from halo.models.attention.selection import effective_attn_implementation, is_flash_attn_implementation
 from halo.models.forward_capture import capturing_forward_outputs
 from halo.models.introspection.modality import config_declares_multimodality
 from halo.models.introspection.module_tree import embedding_module, find_module_path, hidden_state_backbone
 from halo.models.introspection.unwrapping import base_transformers_model
 from halo.models.moe.family_specs import attention_reads_row_positions
-from halo.models.segment_markers import segment_markers_for
+from halo.models.muse_glimmer_fast import configure_muse_selective_checkpointing
+from halo.models.segment_markers import SegmentMarkers, segment_markers_for
 from halo.runtime.consensus import rank_consensus
 from halo.runtime.ranks import is_global_main_process
 from halo.trainers.full_logits_memory import LogitsWidth, verify_full_logits_fit
@@ -419,6 +421,23 @@ class LogprobScoringMixin(HiddenStateForwardMixin):
         entropies = torch.cat(all_entropies, dim=0) if compute_entropy else None
         return logps, entropies, torch.cat(term_values) if term is not None else None
 
+    def _balanced_completion_logps(self, model, bal):
+        """Run a pre-balanced ``BalancedPackedBatch`` through the FSDP2 wrapper so root hooks unshard ``lm_head``."""
+        unwrapped = self.accelerator.unwrap_model(model)
+        return self._redirect_hidden_state_forward(
+            model,
+            unwrapped,
+            self._balanced_packed_logps_impl,
+            unwrapped_model=unwrapped,
+            bal=bal,
+        )
+
+    def _balanced_packed_logps_impl(self, unwrapped_model, bal):
+        head = self._head_projector(unwrapped_model)
+        hidden = self._packed_hidden_state(unwrapped_model, bal.rows)
+        logps, _ = head.logprobs(head.head_inputs(hidden), bal.targets, self.temperature, False)
+        return _completion_window(logps.split(bal.widths), bal.max_width)
+
     def _packed_logps(self, unwrapped_model, input_ids, attention_mask, logits_to_keep, compute_entropy, head):
         """All rows handed in as one flattened varlen backbone call (their ``batch_size`` chunking ignored: the caller
         picked the micro-batch). Each row's positions restart at 0, so it scores as it does alone."""
@@ -426,7 +445,12 @@ class LogprobScoringMixin(HiddenStateForwardMixin):
             raise RuntimeError("Packed micro-batches score no completion term for a loss that needs one.")
         spans, n_comps = self._row_spans_for(attention_mask, logits_to_keep)
         widths = [max(n_comp, 1) for n_comp in n_comps]
-        rows = build_packed_rows(input_ids, spans, widths, segment_markers_for(unwrapped_model.config))
+        markers = segment_markers_for(unwrapped_model.config)
+        if not markers.cu_seq_lens and is_flash_attn_implementation(
+            effective_attn_implementation(unwrapped_model.config)
+        ):
+            markers = SegmentMarkers(seq_idx=markers.seq_idx, cu_seq_lens=True)
+        rows = build_packed_rows(input_ids, spans, widths, markers)
         hidden = self._packed_hidden_state(unwrapped_model, rows)
         completion_ids = self._scored_targets(input_ids[:, -logits_to_keep:], slice(None))
         targets = torch.cat([row_ids[:width] for row_ids, width in zip(completion_ids, widths, strict=True)])
@@ -436,8 +460,33 @@ class LogprobScoringMixin(HiddenStateForwardMixin):
             _completion_window(entropies.split(widths), logits_to_keep) if compute_entropy else None,
         )
 
+    def _apply_dynamic_muse_gc(self, unwrapped_model, packed_tokens: int, device: torch.device) -> None:
+        """World-synced per-step selective checkpointing on Muse Glimmer once Trainer has enabled GC."""
+        if not self.model.training:
+            return
+        fixed_keep = getattr(self, "_muse_gc_fixed_keep", None)
+        budget_mb = getattr(self, "_muse_dynamic_gc_budget_mb", 0.0)
+        if fixed_keep is None and budget_mb <= 0.0:
+            return
+        first_log = not getattr(self, "_muse_gc_logged", False)
+        if fixed_keep is not None:
+            if configure_muse_selective_checkpointing(unwrapped_model, fixed_keep, log=first_log):
+                self._muse_gc_logged = True
+            return
+        tok_tensor = torch.tensor([packed_tokens], dtype=torch.int64, device=device)
+        if dist.is_initialized() and dist.get_world_size() > 1:
+            dist.all_reduce(tok_tensor, op=dist.ReduceOp.MAX)
+        world_max_tok = max(int(tok_tensor.item()), 1)
+        # Incremental activation cost per uncheckpointed layer with memory-saving SwiGLU MLP (~0.175 MB/tok/layer).
+        uncheckpointed = int(budget_mb / (0.175 * world_max_tok))
+        total_layers = getattr(getattr(unwrapped_model.config, "text_config", unwrapped_model.config), "num_hidden_layers", 52)
+        keep = max(0, total_layers - uncheckpointed)
+        if configure_muse_selective_checkpointing(unwrapped_model, keep, log=first_log):
+            self._muse_gc_logged = True
+
     def _packed_hidden_state(self, unwrapped_model, rows):
         """Hidden states at the rows' scored positions, from one backbone call under one EP capacity scope."""
+        self._apply_dynamic_muse_gc(unwrapped_model, rows.input_ids.size(1), rows.input_ids.device)
         bump_forward_generation()
         backbone = hidden_state_backbone(unwrapped_model)
         hidden = backbone(

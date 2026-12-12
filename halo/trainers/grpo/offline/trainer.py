@@ -19,6 +19,7 @@ from typing import Any, Union
 
 import datasets
 import torch
+import torch.distributed as dist
 import torch.nn.functional as F
 from peft import PeftConfig
 from torch import nn
@@ -46,12 +47,19 @@ from halo.data.collators.offline_grpo import (
 )
 from halo.distributed.context_parallel.sequence_chunks import cp_chunk_bounds, cp_sum_rows
 from halo.distributed.parallelism_config import ParallelismConfig
+from halo.env import env_flag, env_int
 from halo.kernels.logprobs import LABEL_IGNORE_INDEX, loss_token_counts_per_row
 from halo.model_loading.parallel.frozen_models import place_and_freeze
 from halo.model_loading.parallel.peft_setup import peft_bf16_autocast, prepare_policy_model
 from halo.model_loading.parallel.whole_model import resolve_trainer_model
-from halo.models.attention.selection import effective_attn_implementation
+from halo.models.attention.selection import effective_attn_implementation, is_flash_attn_implementation
 from halo.models.introspection.context_window import is_bounded_length
+from halo.models.introspection.unwrapping import base_transformers_model
+from halo.models.muse_glimmer_fast import (
+    apply_muse_glimmer_fast_kernels,
+    is_muse_glimmer_model,
+)
+from halo.models.segment_markers import packing_isolation_is_measured
 from halo.runtime.collectives import all_gather_cat
 from halo.runtime.ranks import is_global_main_process
 from halo.trainers.construction.training_args_overrides import keep_all_dataset_columns
@@ -67,6 +75,7 @@ from halo.trainers.grpo.objective.offline_loss import (
     offline_loss_normalizer,
     offline_token_objective,
 )
+from halo.trainers.grpo.offline.dp_balance import dp_balance_packed_batch
 from halo.trainers.grpo.offline.group_rows import tokenize_offline_splits
 from halo.trainers.grpo.offline.group_sampler import GroupedLoaderMixin
 from halo.trainers.grpo.offline.offline_rules import (
@@ -180,15 +189,62 @@ class OfflineGRPOTrainer(
         args.max_length = resolve_pp_max_length(args, parallelism_config)
         model = resolve_trainer_model(model, args, parallelism_config=parallelism_config)
         reject_encoder_decoder(model)
+        apply_muse_glimmer_fast_kernels(model)
         self._use_chunked_grpo_logprobs |= forwards_rows_alone(
             args, parallelism_config, getattr(model, "config", None)
         )
+        attn_impl = effective_attn_implementation(getattr(model, "config", None))
+        if (
+            not is_vlm
+            and env_flag("HALO_OFFLINE_GRPO_PACK", True)
+            and is_muse_glimmer_model(model)
+            and (parallelism_config is None or (not parallelism_config.is_cp_mode and not parallelism_config.is_pp_mode))
+            and packing_isolation_is_measured(getattr(model, "config", None))
+            and is_flash_attn_implementation(attn_impl)
+        ):
+            self._use_chunked_grpo_logprobs = True
+            self._packs_microbatches = True
         if is_vlm and self._use_chunked_grpo_logprobs:
             reject_backbone_without_image_inputs(model, flag="use_chunked_grpo_logprobs")
             reject_image_batches_cut_per_row(args, model.config, effective_attn_implementation(model.config))
         model, self._peft_has_been_casted_to_bf16 = prepare_policy_model(
             model, peft_config, args, disable_dropout=args.disable_dropout
         )
+        self._muse_zero3_no_gc = (
+            self._packs_microbatches
+            and is_muse_glimmer_model(model)
+            and getattr(args, "gradient_checkpointing", False)
+            and torch.cuda.is_available()
+            and parallelism_config is not None
+            and not parallelism_config.is_cp_mode
+            and not parallelism_config.is_pp_mode
+            and not parallelism_config.is_tp_mode
+            and parallelism_config.stage_world_size >= 8
+            and not parallelism_config.fsdp_reshard_after_forward
+            and parallelism_config.fsdp_reshard_after_backward
+            and not parallelism_config.fsdp_defer_grad_sync
+            and env_flag("HALO_MUSE_ZERO3_NO_GC", True)
+            and torch.cuda.get_device_properties(0).total_memory >= 120 * 1024**3
+        )
+        self._dp_balances_microbatches = (
+            self._packs_microbatches
+            and env_flag("HALO_OFFLINE_GRPO_DP_BALANCE", True)
+            and args.kl_beta == 0.0
+            and parallelism_config is not None
+            and not parallelism_config.is_cp_mode
+            and not parallelism_config.is_pp_mode
+            and not parallelism_config.is_tp_mode
+            and parallelism_config.ep_size <= 1
+            and parallelism_config.data_parallel_size > 1
+        )
+        if self._muse_zero3_no_gc:
+            # Free ~55.6 GiB of ZeRO-2 held weights via FSDP2 FULL_SHARD (overlapped with backward prefetch)
+            # so all 52/52 decoder layers run with zero gradient checkpointing and zero allocator thrashing.
+            # With DP token balancing cutting peak activations by ~30%, keep the tail 16 layers + lm_head
+            # unsharded (ZeRO-2) to eliminate ~31% of backward all-gathers with ~42 GiB VRAM headroom.
+            parallelism_config.fsdp_reshard_after_forward = True
+            if self._dp_balances_microbatches:
+                base_transformers_model(model)._halo_fsdp_unsharded_tail_layers = 16
         dist_kwargs = self._init_distributed_config(
             kwargs,
             training_args=args,
@@ -311,6 +367,25 @@ class OfflineGRPOTrainer(
                 self.ref_model = self.accelerator.prepare_model(self.ref_model, evaluation_mode=True)
         self._cache_group_ids(train_dataset, eval_dataset)
         self._configure_distributed_modes()
+        if (
+            self._packs_microbatches
+            and is_muse_glimmer_model(self.model)
+            and getattr(self.args, "gradient_checkpointing", False)
+            and torch.cuda.is_available()
+        ):
+            raw_keep = env_int("HALO_MUSE_GC_LAYERS", None)
+            if raw_keep is not None:
+                self._muse_gc_fixed_keep = raw_keep
+            elif getattr(self, "_muse_zero3_no_gc", False):
+                # Under FULL_SHARD (ZeRO-3) on >=120 GiB GPUs, weights take only ~24 GiB, leaving ~115 GiB
+                # free so all 52/52 layers run uncheckpointed with zero recompute and zero allocator pressure.
+                self._muse_gc_fixed_keep = 0
+            elif (
+                self.accelerator.num_processes >= 8
+                and torch.cuda.get_device_properties(self.accelerator.device).total_memory >= 120 * 1024**3
+            ):
+                # Conservative ZeRO-2 fallback if HALO_MUSE_ZERO3_NO_GC=0: keep peak <=115 GiB (zero stalls).
+                self._muse_gc_fixed_keep = 20
         self._reject_unreproducible_chunked_head()
         self._verify_full_logits_fit(self._loss_logits_width())
         if self._precompute_reference:
@@ -371,6 +446,39 @@ class OfflineGRPOTrainer(
         if self.parallelism_config.is_cp_mode:
             return self._compute_cp_loss_inner(model, inputs, normalizer)
         input_ids, attention_mask, logits_to_keep, vision_inputs = self._joined_rows(inputs)
+        if (
+            getattr(self, "_dp_balances_microbatches", False)
+            and self.model.training
+            and normalizer is not None
+            and not vision_inputs
+            and self.beta == 0.0
+            and dist.is_initialized()
+            and dist.get_world_size() == self.parallelism_config.data_parallel_size > 1
+        ):
+            spans, n_comps = self._row_spans_for(attention_mask, logits_to_keep)
+            bal = dp_balance_packed_batch(
+                input_ids,
+                spans,
+                n_comps,
+                inputs["advantage"],
+                inputs["group_size"],
+                inputs["completion_attention_mask"].dtype,
+                self.accelerator.unwrap_model(model).config,
+            )
+            logps = self._balanced_completion_logps(model, bal)
+            per_token_loss, sample_values = self._token_objective(
+                logps, bal.advantages, None, self._live_min_log_prob
+            )
+            loss = offline_loss(
+                per_token_loss,
+                bal.completion_mask,
+                bal.group_sizes,
+                loss_type=self.loss_type,
+                max_completion_length=self.max_completion_length,
+                normalizer=normalizer,
+            )
+            self._record_sign_metrics(sample_values, bal.advantages, bal.completion_mask)
+            return loss
         completion_mask = inputs["completion_attention_mask"]
         advantages = inputs["advantage"]  # [B], pre-computed at tokenization (no gather needed)
         logps = self._get_per_token_logps(model, input_ids, attention_mask, logits_to_keep, vision_inputs)

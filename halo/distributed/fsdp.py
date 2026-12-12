@@ -24,6 +24,7 @@ from torch.distributed.utils import _apply_to_tensors
 from transformers.modeling_utils import PreTrainedModel
 
 from halo.distributed.mesh import MeshDim, build_dp_mesh, mesh_dim_names
+from halo.env import env_flag, env_int
 from halo.models.introspection.loops import module_calls
 from halo.models.introspection.modality import config_declares_multimodality
 from halo.models.introspection.module_tree import (
@@ -352,19 +353,27 @@ def apply_fsdp2_per_layer(
             p for module in modules for p in module.parameters() if p in ignored_params or p in reserved
         )
 
-    def _shard(*modules: nn.Module, reserved: "IdentityParamSet") -> None:
+    def _shard(*modules: nn.Module, reserved: "IdentityParamSet", reshard: bool | None = None) -> None:
         scoped = _left_out(modules, reserved)
         fully_shard(
             modules[0] if len(modules) == 1 else list(modules),
             mesh=dp_mesh,
             mp_policy=mp_policy,
-            reshard_after_forward=reshard_after_forward,
+            reshard_after_forward=reshard_after_forward if reshard is None else reshard,
             **({"ignored_params": scoped} if scoped else {}),
         )
 
     layers = decoder_layers(underlying_model)
     if layers is None:
         _reject_unreachable_decoder_layers(model)
+
+    raw_tail = env_int("HALO_FSDP_UNSHARDED_TAIL_LAYERS", None)
+    unsharded_tail = (
+        raw_tail
+        if raw_tail is not None
+        else int(getattr(base_transformers_model(model), "_halo_fsdp_unsharded_tail_layers", 0))
+    )
+    hybrid_tail = reshard_after_forward and unsharded_tail > 0
 
     sharded = 0
     split_off: list[str] = []
@@ -379,21 +388,61 @@ def apply_fsdp2_per_layer(
         units = _layer_units(trunk, splits, left_out, per_unit, [layer_calls.get(id(layer), 1) for layer in trunk])
         if head is not None:
             units.append([len(trunk)])
-        for unit in units:
+        zero3_units = max(0, len(units) - unsharded_tail) if hybrid_tail else len(units)
+        unit_roots: list[nn.Module] = []
+        unit_reshard_flags: list[bool] = []
+        for u_idx, unit in enumerate(units):
+            unit_reshard = reshard_after_forward and (u_idx < zero3_units)
             unit_layers = [layers[index] for index in unit]
             for index in unit:
                 split_off += [type(module).__name__ for module in splits[index]]
                 for module in splits[index]:
-                    _shard(module, reserved=root_reserved)
-            _shard(*unit_layers, reserved=root_reserved)
+                    _shard(module, reserved=root_reserved, reshard=unit_reshard)
+            _shard(*unit_layers, reserved=root_reserved, reshard=unit_reshard)
             if len(unit_layers) > 1:
                 _install_unit_hooks(unit_layers)
+            unit_roots.append(unit_layers[0])
+            unit_reshard_flags.append(unit_reshard)
             for index in unit:
                 if splits[index]:
                     _unshard_with_layer(layers[index], splits[index])
             sharded += 1 + sum(len(splits[index]) for index in unit)
+        if hybrid_tail and is_global_main_process():
+            logger.info(
+                f"    - Hybrid FSDP2: {zero3_units}/{len(units)} ZeRO-3 (reshard) + "
+                f"{len(units) - zero3_units}/{len(units)} ZeRO-2 (unsharded tail) + unsharded root head"
+            )
+        if env_flag("HALO_FSDP_PREFETCH", True) and len(unit_roots) > 1:
+            prefetch_depth = 2 if reshard_after_forward else 1
+            for idx, root in enumerate(unit_roots):
+                fwd_targets = unit_roots[idx + 1 : idx + 1 + prefetch_depth]
+                if fwd_targets and hasattr(root, "set_modules_to_forward_prefetch"):
+                    root.set_modules_to_forward_prefetch(fwd_targets)
+                bwd_targets = [
+                    unit_roots[j]
+                    for j in range(idx - 1, max(-1, idx - 1 - prefetch_depth), -1)
+                    if (unit_reshard_flags[j] if hybrid_tail else True)
+                ]
+                if bwd_targets and hasattr(root, "set_modules_to_backward_prefetch"):
+                    root.set_modules_to_backward_prefetch(bwd_targets)
+        # Isolate multimodal vision submodules into their own FSDP2 groups before sharding embed_backbone so
+        # text-only training never all-gathers unused vision weights (~3.8 GiB on Muse Glimmer) every step.
+        isolated_vision = []
+        if config_declares_multimodality(getattr(model, "config", None)) and env_flag("HALO_FSDP_ISOLATE_VISION", True):
+            for v_attr in ("vision_tower", "vision_adapter", "vision_projection"):
+                v_mod = getattr(embed_backbone, v_attr, None)
+                if isinstance(v_mod, nn.Module) and any(True for _ in v_mod.parameters()):
+                    _shard(v_mod, reserved=root_reserved)
+                    isolated_vision.append(v_mod)
+                    sharded += 1
         _shard(embed_backbone, reserved=root_reserved)
         sharded += 1
+        if (
+            env_flag("HALO_FSDP_PREFETCH", True)
+            and unit_roots
+            and hasattr(embed_backbone, "set_modules_to_forward_prefetch")
+        ):
+            embed_backbone.set_modules_to_forward_prefetch(unit_roots[: 2 if reshard_after_forward else 1])
         if split_off and is_global_main_process():
             logger.info(
                 f"    - {len(split_off)} submodule(s) sharded as their own group for a uniform trainable "
@@ -402,11 +451,12 @@ def apply_fsdp2_per_layer(
 
     # With no reachable layer list the root is sharded anyway, or nothing would sync its gradients.
     if model is not embed_backbone or layers is None:
-        _shard(model, reserved=IdentityParamSet())
+        _shard(model, reserved=IdentityParamSet(), reshard=False if hybrid_tail else reshard_after_forward)
         sharded += 1
 
     if config_declares_multimodality(getattr(model, "config", None)):
-        for module in {embed_backbone, model}:
+        agree_targets = set(isolated_vision) if (layers is not None and isolated_vision) else {embed_backbone, model}
+        for module in agree_targets:
             _agree_grad_presence_before_reducing(module)
     return sharded
 

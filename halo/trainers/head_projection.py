@@ -15,6 +15,7 @@ from torch import nn
 
 from halo.distributed.tensor_parallel.local_linears import runs_local_forward
 from halo.kernels.head_logprobs import LowRankDelta, chunked_head_logprobs
+from halo.kernels.muse_glimmer import MUSE_TRITON_HEAD_MAX_TOKENS, muse_softcap_selective_log_softmax
 from halo.models.head_transform import HeadTransform
 from halo.models.introspection.unwrapping import base_transformers_model
 from halo.runtime.dtensor import materialize_dtensor
@@ -87,6 +88,27 @@ class HeadProjector:
             if adapter.lora_b_bias is not None:
                 scaled_bias = adapter.lora_b_bias * adapter.scaling
                 bias = scaled_bias if bias is None else bias + scaled_bias
+        if (
+            not compute_entropy
+            and not self.adapters
+            and bias is None
+            and temperature == 1.0
+            and self.transform.logit_scale is not None
+            and self.transform.softcap is not None
+            and targets.dim() == 1
+            and scaled.is_cuda
+            and scaled.dtype == torch.bfloat16
+            and self.weight.dtype == torch.bfloat16
+            and scaled.dim() == 2
+            and scaled.size(0) <= MUSE_TRITON_HEAD_MAX_TOKENS
+        ):
+            raw = F.linear(scaled, self.weight)
+            return (
+                muse_softcap_selective_log_softmax(
+                    raw, targets, self.transform.logit_scale, self.transform.softcap
+                ),
+                None,
+            )
         return chunked_head_logprobs(
             scaled,
             self.weight,
