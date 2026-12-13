@@ -59,7 +59,7 @@ partner:
   url: "https://huggingface.co/spaces/SahilY/Halo-Opt-Muse-Glimmer-30B"
   video: ""
 
-final_review: false
+final_review: true
 trajectories:
   - "projects/opt_muse_glimmer/trajectories.tar.gz"
 builds_on:
