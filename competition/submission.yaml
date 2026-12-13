@@ -55,14 +55,14 @@ finetune:
     - "modal: meta-models/Muse-Glimmer-30B"
   eval_command: "bash projects/muse_clickwise/run_eval_clickwise.sh --model <model> --tag <tag> --out-dir /tmp/clickwise_judge_results"
   eval_data: "yoonsik-park/clickwise (test.jsonl, 3,473 blind OOD items), openai/gsm8k, nyu-visionx/CV-Bench (3D), google/IFEval"
-  post: "https://huggingface.co/spaces/SahilY/Muse-ClickWise-30B-demo"
+  post: "https://x.com/_shlydv/status/2132164969747874059"
 
 partner:
   used: "Modal 2x H200 GPUs for Halo 1.3.0 Stage-1 SDPG (self_distill.py), Stage-2 SFT-anchored VLM DPO (dpo.py), controlled SFT-only and all-linear Vision-Tower ablations, shard-parallel vLLM 0.32.0 rollouts & full 3,473-item blind test evaluation, plus Modal CPU-only containers for headless Ubuntu 24.04 Xvfb native GTK3 (Yaru/Adwaita) and Qt5 (Fusion/Breeze/Oxygen) open-menu counterfactual harvesting and high-bandwidth HF Hub uploads (~$38 total spend)."
   url: "https://huggingface.co/spaces/SahilY/Muse-ClickWise-30B-demo"
   video: ""
 
-final_review: false
+final_review: true
 trajectories:
   - "projects/muse_clickwise/trajectories.tar.gz"
 builds_on:
