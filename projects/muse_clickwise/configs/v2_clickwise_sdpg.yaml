@@ -3,11 +3,10 @@
 
 model_name_or_path: meta-models/Muse-Glimmer-30B
 model_revision: 1297fd7dfeac4598948a5d15886968435c81c2b7
-attn_implementation: flash_attention_3
 use_liger_kernel: false
 
 dataset:
-  - /vol/muse_clickwise/datasets/v2_sdpg_hf
+  - SahilY/Muse-ClickWise-30B-data:stage1_sdpg
 conversation_field: messages
 images_field: images
 train_on_completions_only: true
@@ -40,7 +39,7 @@ gradient_checkpointing_kwargs:
 # Native 1080p screenshot (~2,645 tok) + prompt + hint + native to=self (~500 tok) << 6144
 max_length: 6144
 
-output_dir: /vol/muse_clickwise/checkpoints/v2-sdpg
+output_dir: /tmp/muse_clickwise/checkpoints/v2-sdpg
 save_strategy: steps
 save_steps: 35
 eval_strategy: steps

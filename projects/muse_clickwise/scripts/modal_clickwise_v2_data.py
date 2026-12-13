@@ -25,18 +25,15 @@ from typing import Any
 
 import modal
 
-ROOT = Path("/Users/sahil.yadav/.gemini/antigravity/scratch/muse-clickwise")
+SCRIPTS_DIR = Path(__file__).resolve().parent
+ROOT = SCRIPTS_DIR.parent
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def _read_hf_token() -> str | None:
     if os.getenv("HF_TOKEN"):
         return os.environ["HF_TOKEN"]
-    for env_p in (
-        ROOT / ".env",
-        ROOT.parent / "muse-calibrated" / ".env",
-        ROOT.parent / "muse-autoresearch" / ".env",
-        ROOT.parent / "halo-sys1-judge" / ".env",
-    ):
+    for env_p in (ROOT / ".env", REPO_ROOT / ".env"):
         if env_p.exists():
             for line in env_p.read_text(encoding="utf-8").splitlines():
                 s = line.strip()
@@ -57,7 +54,7 @@ cpu_image = (
     .apt_install("fonts-dejavu-core", "fonts-liberation")
     .pip_install("huggingface_hub>=0.26", "datasets", "pillow", "numpy")
     .env({"HF_HOME": "/vol/hf_cache", "HF_DATASETS_CACHE": "/vol/hf_datasets", "HF_HUB_DISABLE_TELEMETRY": "1"})
-    .add_local_file(ROOT / "ui_twin_sim.py", remote_path="/opt/cw_job/ui_twin_sim.py")
+    .add_local_file(SCRIPTS_DIR / "ui_twin_sim.py", remote_path="/opt/cw_job/ui_twin_sim.py")
 )
 
 NATURAL_DISABLED_KW = re.compile(
@@ -122,12 +119,14 @@ def build_v2_data() -> dict[str, Any]:
 
     sys.path.insert(0, "/opt/cw_job")
     from datasets import load_dataset
-    from huggingface_hub import hf_hub_download
+    from huggingface_hub import hf_hub_download, snapshot_download
     from PIL import Image
     from ui_twin_sim import apply_blocking_modal, apply_disabled_style, render_ui_twin_quad
 
     vol.reload()
     eval_cw_dir = Path("/vol/muse_clickwise/eval_clickwise")
+    if not (eval_cw_dir / "annotations/calibration.jsonl").exists() or not (eval_cw_dir / "annotations/test.jsonl").exists():
+        eval_cw_dir = Path(snapshot_download("yoonsik-park/clickwise", repo_type="dataset"))
     data_dir = Path("/vol/muse_clickwise/data_v2")
     train_img_dir = data_dir / "train_imgs"
     nat_img_dir = data_dir / "nat_disabled_candidates_imgs"

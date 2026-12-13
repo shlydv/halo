@@ -9,7 +9,9 @@ from pathlib import Path
 
 import modal
 
-ROOT = Path("/Users/sahil.yadav/.gemini/antigravity/scratch/muse-clickwise")
+SCRIPTS_DIR = Path(__file__).resolve().parent
+ROOT = SCRIPTS_DIR.parent
+REPO_ROOT = Path(__file__).resolve().parents[3]
 HALO_WORKDIR = "/opt/halo_comp"
 CONFIGS_DIR = ROOT / "configs"
 
@@ -17,12 +19,7 @@ CONFIGS_DIR = ROOT / "configs"
 def _read_hf_token() -> str | None:
     if os.getenv("HF_TOKEN"):
         return os.environ["HF_TOKEN"]
-    for env_p in (
-        ROOT / ".env",
-        ROOT.parent / "muse-calibrated" / ".env",
-        ROOT.parent / "muse-autoresearch" / ".env",
-        ROOT.parent / "halo-sys1-judge" / ".env",
-    ):
+    for env_p in (ROOT / ".env", REPO_ROOT / ".env"):
         if env_p.exists():
             for line in env_p.read_text(encoding="utf-8").splitlines():
                 s = line.strip()

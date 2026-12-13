@@ -2,12 +2,11 @@
 # Isolates the native Qt5 open-menu + balanced Actionable dataset upgrade WITHOUT vision-tower overfitting.
 # Exact controlled pair against stage3_vision_llm_dpo.yaml (all-linear) and stage2_clickwise_dpo.yaml (pre-Qt5).
 
-model_name_or_path: /vol/muse_clickwise/merged/v2-sdpg-merged
-attn_implementation: flash_attention_3
+model_name_or_path: /tmp/muse_clickwise/merged/v2-sdpg-merged
 use_liger_kernel: false
 
 dataset:
-  - /vol/muse_clickwise/datasets/stage3_dpo_hf
+  - SahilY/Muse-ClickWise-30B-data:stage2_counterfactual_dpo
 images_field: images
 
 loss_type:
@@ -34,7 +33,7 @@ gradient_checkpointing_kwargs:
 
 max_length: 6144
 
-output_dir: /vol/muse_clickwise/checkpoints/stage3-llm-only-dpo
+output_dir: /tmp/muse_clickwise/checkpoints/stage3-llm-only-dpo
 save_strategy: steps
 save_steps: 20
 eval_strategy: steps

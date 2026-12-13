@@ -9,10 +9,10 @@ base_commit: "d18283633f241412d888c2d9a3c3858698be38bd"
 
 run:
   command: "bash projects/muse_clickwise/run_eval_clickwise.sh --model SahilY/Muse-ClickWise-30B --tag trained_3seed --out-dir /tmp/clickwise_judge_results"
-  config: "projects/muse_clickwise/configs/stage3_llm_only_dpo.yaml"
+  config: ""
   gpus: 1
   hardware: "H200"
-  minutes: 18
+  minutes: 20
 
 result:
   metric: "ClickWise Overall Actionability Accuracy (Cold 3-Seed Official 1-Pass Vanilla)"
@@ -48,7 +48,7 @@ optimization:
 finetune:
   checkpoint: "SahilY/Muse-ClickWise-30B"
   recipe: "projects/muse_clickwise/configs/stage3_llm_only_dpo.yaml"
-  command: "torchrun --nproc_per_node=2 scripts/training/distillation/self_distill.py projects/muse_clickwise/configs/v2_clickwise_sdpg.yaml && torchrun --nproc_per_node=2 scripts/training/preference/dpo.py projects/muse_clickwise/configs/stage3_llm_only_dpo.yaml"
+  command: "bash projects/muse_clickwise/run_train_clickwise.sh"
   dataset: "SahilY/Muse-ClickWise-30B-data"
   dataset_code: "projects/muse_clickwise/scripts/modal_clickwise_v2_data.py"
   generated_with:

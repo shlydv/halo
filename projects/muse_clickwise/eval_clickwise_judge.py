@@ -87,10 +87,8 @@ def _encode_img_b64(img_path: Path, max_side: int = 1920) -> str:
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def _stop_vllm(proc: subprocess.Popen | None) -> None:
-    if proc is None:
-        return
-    if proc.poll() is None:
+def _stop_vllm(proc: subprocess.Popen | None, log_f: Any = None) -> None:
+    if proc is not None and proc.poll() is None:
         try:
             os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
         except Exception:
@@ -102,10 +100,22 @@ def _stop_vllm(proc: subprocess.Popen | None) -> None:
             proc.wait(timeout=5)
         except Exception:
             pass
-    time.sleep(3)
+    if log_f is not None:
+        try:
+            log_f.close()
+        except Exception:
+            pass
+    if proc is not None:
+        time.sleep(3)
 
 
-def _start_vllm(model: str, revision: str | None, chat_template: str, port: int = 8000) -> subprocess.Popen:
+def _start_vllm(
+    model: str,
+    revision: str | None,
+    chat_template: str,
+    log_path: Path,
+    port: int = 8000,
+) -> tuple[subprocess.Popen, Any]:
     env = dict(os.environ)
     cmd = ["vllm", "serve", model]
     if revision:
@@ -124,21 +134,26 @@ def _start_vllm(model: str, revision: str | None, chat_template: str, port: int 
         "--chat-template", chat_template,
         "--trust-remote-code",
     ])
-    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_f = open(log_path, "w", encoding="utf-8")
+    proc = subprocess.Popen(cmd, env=env, stdout=log_f, stderr=subprocess.STDOUT, text=True, start_new_session=True)
     deadline = time.time() + 420
     while time.time() < deadline:
         if proc.poll() is not None:
-            out = proc.stdout.read() if proc.stdout else ""
-            raise RuntimeError(f"vLLM exited early ({proc.returncode}):\n{out[-3000:]}")
+            rc = proc.returncode
+            _stop_vllm(proc, log_f)
+            out = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
+            raise RuntimeError(f"vLLM exited early ({rc}):\n{out[-3000:]}")
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r:
                 if r.status == 200:
                     print("vLLM READY", flush=True)
-                    return proc
+                    return proc, log_f
         except Exception:
             time.sleep(3)
-    _stop_vllm(proc)
-    raise RuntimeError("vLLM startup timeout")
+    _stop_vllm(proc, log_f)
+    out = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
+    raise RuntimeError(f"vLLM startup timeout:\n{out[-3000:]}")
 
 
 def _stratified_sample_clickwise(test_items: list[dict[str, Any]], n_total: int, seed: int = 20261210) -> list[dict[str, Any]]:
@@ -250,12 +265,20 @@ def main() -> None:
     ap.add_argument("--temperature", type=float, default=0.2)
     ap.add_argument("--workers", type=int, default=20)
     ap.add_argument("--chat-template", default="jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja")
-    ap.add_argument("--out-dir", default="clickwise_judge_results")
+    ap.add_argument("--out-dir", default="/tmp/clickwise_judge_results")
+    ap.add_argument("--port", type=int, default=8000)
     args = ap.parse_args()
 
     t0 = time.time()
     out_dir = Path(args.out_dir) / args.tag
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    model_source = args.model
+    model_revision = args.revision or None
+    if not Path(model_source).exists():
+        print(f"Pre-downloading/locating model {model_source} (rev={model_revision or 'main'})...", flush=True)
+        model_source = snapshot_download(repo_id=model_source, revision=model_revision)
+        model_revision = None
 
     print("Downloading/locating yoonsik-park/clickwise test split...", flush=True)
     cw_dir = Path(snapshot_download(repo_id="yoonsik-park/clickwise", repo_type="dataset"))
@@ -266,21 +289,54 @@ def main() -> None:
 
     per_seed = []
     VLLM_CHUNK = 240
-    for s in seeds:
-        recs_s = []
-        for c0 in range(0, len(items), VLLM_CHUNK):
-            sub = items[c0 : c0 + VLLM_CHUNK]
-            proc = _start_vllm(args.model, args.revision or None, args.chat_template)
-            try:
-                client = openai.OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="EMPTY", timeout=240.0, max_retries=0)
-                recs_s.extend(_eval_batch(client, sub, cw_dir, args.temperature, s, args.workers))
-            finally:
-                _stop_vllm(proc)
-        m = _compute_metrics(recs_s)
-        m["seed"] = s
-        per_seed.append(m)
-        (out_dir / f"seed_{s}.jsonl").write_text("\n".join(json.dumps(r) for r in recs_s) + "\n", encoding="utf-8")
-        print(f"=== [{args.tag}] seed={s} ClickWise Overall={m['clickwise_overall']}% | Act={m['actionable_click_acc']}% | Dis={m['by_state']['disabled']['acc']}% | Blk={m['by_state']['blocked']['acc']}% | Mis={m['by_state']['missing']['acc']}% ===", flush=True)
+    if len(items) <= VLLM_CHUNK:
+        proc, log_f = _start_vllm(
+            model_source, model_revision, args.chat_template, out_dir / "vllm_server.log", port=args.port
+        )
+        try:
+            client = openai.OpenAI(
+                base_url=f"http://127.0.0.1:{args.port}/v1", api_key="EMPTY", timeout=240.0, max_retries=2
+            )
+            for s in seeds:
+                recs_s = _eval_batch(client, items, cw_dir, args.temperature, s, args.workers)
+                m = _compute_metrics(recs_s)
+                m["seed"] = s
+                per_seed.append(m)
+                (out_dir / f"seed_{s}.jsonl").write_text("\n".join(json.dumps(r) for r in recs_s) + "\n", encoding="utf-8")
+                print(
+                    f"=== [{args.tag}] seed={s} ClickWise Overall={m['clickwise_overall']}% | "
+                    f"Act={m['actionable_click_acc']}% | Dis={m['by_state']['disabled']['acc']}% | "
+                    f"Blk={m['by_state']['blocked']['acc']}% | Mis={m['by_state']['missing']['acc']}% ===",
+                    flush=True,
+                )
+        finally:
+            _stop_vllm(proc, log_f)
+    else:
+        for s in seeds:
+            recs_s = []
+            for c0 in range(0, len(items), VLLM_CHUNK):
+                sub = items[c0 : c0 + VLLM_CHUNK]
+                log_path = out_dir / f"vllm_s{s}_c{c0}.log"
+                proc, log_f = _start_vllm(
+                    model_source, model_revision, args.chat_template, log_path, port=args.port
+                )
+                try:
+                    client = openai.OpenAI(
+                        base_url=f"http://127.0.0.1:{args.port}/v1", api_key="EMPTY", timeout=240.0, max_retries=2
+                    )
+                    recs_s.extend(_eval_batch(client, sub, cw_dir, args.temperature, s, args.workers))
+                finally:
+                    _stop_vllm(proc, log_f)
+            m = _compute_metrics(recs_s)
+            m["seed"] = s
+            per_seed.append(m)
+            (out_dir / f"seed_{s}.jsonl").write_text("\n".join(json.dumps(r) for r in recs_s) + "\n", encoding="utf-8")
+            print(
+                f"=== [{args.tag}] seed={s} ClickWise Overall={m['clickwise_overall']}% | "
+                f"Act={m['actionable_click_acc']}% | Dis={m['by_state']['disabled']['acc']}% | "
+                f"Blk={m['by_state']['blocked']['acc']}% | Mis={m['by_state']['missing']['acc']}% ===",
+                flush=True,
+            )
 
     ovs = [m["clickwise_overall"] for m in per_seed]
     summary = {
