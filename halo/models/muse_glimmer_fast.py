@@ -49,7 +49,8 @@ def _norm_eps(mod: nn.Module) -> float:
 
 
 def _native_muse_rms_norm_forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
-    weight = self.weight.float() if getattr(self, "with_scale", True) and getattr(self, "weight", None) is not None else None
+    has_weight = getattr(self, "with_scale", True) and getattr(self, "weight", None) is not None
+    weight = self.weight.float() if has_weight else None
     out = F.rms_norm(hidden_states.float(), (hidden_states.shape[-1],), weight, _norm_eps(self))
     return out.to(hidden_states.dtype)
 
@@ -206,7 +207,8 @@ def apply_muse_glimmer_fast_kernels(model: nn.Module) -> bool:
     base._halo_muse_fast_patched = True
     if is_global_main_process():
         logger.info(
-            "Applied Muse Glimmer fast kernels: %d centered RMSNorms, %d RMSNorms, %d SwiGLU MLPs, %d gated attentions",
+            "Applied Muse Glimmer fast kernels: %d centered RMSNorms, %d RMSNorms, "
+            "%d SwiGLU MLPs, %d gated attentions",
             counts["centered_norm"],
             counts["rms_norm"],
             counts["mlp"],

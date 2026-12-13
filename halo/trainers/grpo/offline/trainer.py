@@ -198,7 +198,10 @@ class OfflineGRPOTrainer(
             not is_vlm
             and env_flag("HALO_OFFLINE_GRPO_PACK", True)
             and is_muse_glimmer_model(model)
-            and (parallelism_config is None or (not parallelism_config.is_cp_mode and not parallelism_config.is_pp_mode))
+            and (
+                parallelism_config is None
+                or (not parallelism_config.is_cp_mode and not parallelism_config.is_pp_mode)
+            )
             and packing_isolation_is_measured(getattr(model, "config", None))
             and is_flash_attn_implementation(attn_impl)
         ):
